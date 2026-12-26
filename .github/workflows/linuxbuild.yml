@@ -109,10 +109,7 @@ jobs:
           rm "$THEOS/sdks/iPhoneOS16.5.sdk.tar.xz"
           SDK_DIR="${THEOS}/sdks/iPhoneOS16.5.sdk"
           mkdir -p "$SDK_DIR/usr/include/xpc"
-          if [[ ! -f "$SDK_DIR/usr/include/xpc/xpc.h" ]]; then
-            git clone --depth 1 "$GH/apple-oss-distributions/libxpc.git" /tmp/libxpc || true
-            find /tmp/libxpc -name "*.h" -exec cp {} "$SDK_DIR/usr/include/xpc/" \; 2>/dev/null || true
-          fi
+          cp -f BaseBin/_external/include/xpc/* "$SDK_DIR/usr/include/xpc/"
           echo "SDKROOT=${SDK_DIR}" >> $GITHUB_ENV
 
       - name: Install xcrun, codesign, iOS compiler-rt & Apple-clang Shims
