@@ -95,7 +95,7 @@ jobs:
           rm "$THEOS/sdks/iPhoneOS16.5.sdk.tar.xz"
           echo "SDKROOT=${THEOS}/sdks/iPhoneOS16.5.sdk" >> $GITHUB_ENV
 
-      - name: Install xcrun & Apple-clang Wrapper Shims
+      - name: Install xcrun, codesign & Apple-clang Wrapper Shims
         run: |
           set -ex
           # Shim 1: xcrun wrapper so Makefiles find the iOS SDK and cctools
@@ -118,7 +118,45 @@ jobs:
           EOF
           sudo chmod +x /usr/local/bin/xcrun
 
-          # Shim 2: Apple-style clang wrapper translating -arch arm64/arm64e to LLVM targets
+          # Shim 2: codesign wrapper mapping ad-hoc + entitlements calls to ldid
+          sudo tee /usr/local/bin/codesign > /dev/null << 'EOF'
+          #!/usr/bin/env bash
+          set -e
+          ENT=""
+          TARGET=""
+          while [[ $# -gt 0 ]]; do
+            case "$1" in
+              --entitlements)
+                ENT="$2"
+                shift 2
+                ;;
+              --entitlements=*)
+                ENT="${1#*=}"
+                shift
+                ;;
+              -s|--sign)
+                shift 2
+                ;;
+              -*)
+                shift
+                ;;
+              *)
+                TARGET="$1"
+                shift
+                ;;
+            esac
+          done
+          if [[ -n "$TARGET" ]]; then
+            if [[ -n "$ENT" ]]; then
+              exec ldid -S"$ENT" "$TARGET"
+            else
+              exec ldid -S "$TARGET"
+            fi
+          fi
+          EOF
+          sudo chmod +x /usr/local/bin/codesign
+
+          # Shim 3: Apple-style clang wrapper translating -arch arm64/arm64e to LLVM targets
           sudo mkdir -p /usr/local/apple-shim
           sudo tee /usr/local/apple-shim/clang > /dev/null << 'EOF'
           #!/usr/bin/env bash
@@ -128,6 +166,7 @@ jobs:
           ARGS=()
           ARCHS=()
           HAS_TARGET=0
+          IOS_VER="15.0"
 
           while [[ $# -gt 0 ]]; do
             case "$1" in
@@ -141,8 +180,7 @@ jobs:
                 shift
                 ;;
               -miphoneos-version-min=*)
-                VER="${1#*=}"
-                ARGS+=("-mtargetos=ios${VER}")
+                IOS_VER="${1#*=}"
                 shift
                 ;;
               *)
@@ -159,7 +197,7 @@ jobs:
           # Single arch compile/link
           if [[ ${#ARCHS[@]} -eq 1 ]]; then
             ARCH="${ARCHS[0]}"
-            [[ "$ARCH" == "arm64" ]] && TRIPLE="arm64-apple-ios15.0" || TRIPLE="arm64e-apple-ios15.0"
+            TRIPLE="${ARCH}-apple-ios${IOS_VER}"
             exec "$REAL_CLANG" -target "$TRIPLE" -fuse-ld="$APPLE_LD" -B/usr/local/cctools/bin "${ARGS[@]}"
           fi
 
@@ -179,7 +217,7 @@ jobs:
 
           SLICES=()
           for ARCH in "${ARCHS[@]}"; do
-            [[ "$ARCH" == "arm64" ]] && TRIPLE="arm64-apple-ios15.0" || TRIPLE="arm64e-apple-ios15.0"
+            TRIPLE="${ARCH}-apple-ios${IOS_VER}"
             SLICE="${OUT}.${ARCH}.tmp"
             "$REAL_CLANG" -target "$TRIPLE" -fuse-ld="$APPLE_LD" -B/usr/local/cctools/bin "${CLEAN_ARGS[@]}" -o "$SLICE"
             SLICES+=("$SLICE")
