@@ -44,18 +44,20 @@ jobs:
       - name: Install THEOS & iOS SDK
         run: |
           set -x
+          GH="https://github.com"
           export BASEDIR="$(pwd)"
           export THEOS="${BASEDIR}/theos"
-          git clone --recursive https://github.com "$THEOS"
+          git clone --recursive "$GH/theos/theos.git" "$THEOS"
           mkdir -p "$THEOS/sdks"
-          curl -fL https://github.com -o "$THEOS/sdks/iPhoneOS16.5.sdk.tar.xz"
+          curl -fL "$GH/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz" -o "$THEOS/sdks/iPhoneOS16.5.sdk.tar.xz"
           tar -xf "$THEOS/sdks/iPhoneOS16.5.sdk.tar.xz" -C "$THEOS/sdks"
           rm "$THEOS/sdks/iPhoneOS16.5.sdk.tar.xz"
 
       - name: Build and Install trustcache
         run: |
           set -x
-          git clone https://github.com
+          GH="https://github.com"
+          git clone "$GH/CRKatri/trustcache.git"
           cd trustcache
           make -j$(nproc) OPENSSL=1
           sudo cp trustcache /usr/local/bin/
