@@ -36,7 +36,7 @@ jobs:
             libblocksruntime-dev libssl-dev libarchive-dev libplist-dev \
             libxml2-dev uuid-dev git curl wget tar xz-utils unzip zip \
             cmake ninja-build autoconf automake libtool pkg-config \
-            perl python3 fakeroot
+            perl python3 fakeroot zstd
 
       - name: Cache Toolchain
         id: cache-toolchain
@@ -254,7 +254,7 @@ jobs:
           cd Application/Dopamine/Resources
           ./download_bootstraps.sh
 
-      - name: Fetch Prebuilt MachOMerger for iOS
+      - name: Fetch Prebuilt MachOMerger and idownloadd for iOS
         run: |
           set -ex
           GH="https://github.com"
@@ -268,6 +268,17 @@ jobs:
           cp "$FOUND" BaseBin/MachOMerger/.build/debug/MachOMerger
           chmod +x BaseBin/MachOMerger/.build/debug/MachOMerger
           sed -i 's/^\([[:space:]]*\)swift build.*/\1@echo "Using prebuilt MachOMerger"/' BaseBin/MachOMerger/Makefile
+          IDL=$(find /tmp/dopamine-prebuilt -name "idownloadd" -type f | head -n 1)
+          test -s "$IDL"
+          cp "$IDL" BaseBin/idownloadd/idownloadd
+          chmod +x BaseBin/idownloadd/idownloadd
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path("BaseBin/idownloadd/Makefile")
+          t = p.read_text()
+          t = re.sub(r'(?ms)^build:.*?(?=^clean:)', 'build:\n\t@echo "Using prebuilt idownloadd"\n\n', t)
+          p.write_text(t)
+          PY
 
       - name: Build
         run: |
