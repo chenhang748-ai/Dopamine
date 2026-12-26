@@ -2,15 +2,11 @@ name: "Dopamine: build and upload"
 
 on:
   push:
-    branches:
-      - '*'
-    paths-ignore:
-      - ".gitignore"
+    branches: ['*']
+    paths-ignore: [".gitignore"]
   pull_request:
-    branches:
-      - '*'
-    paths-ignore:
-      - ".gitignore"
+    branches: ['*']
+    paths-ignore: [".gitignore"]
   workflow_dispatch:
   schedule:
     - cron: '0 0 1 1 *'
@@ -37,16 +33,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             build-essential clang lld llvm llvm-dev libclang-dev \
-            libblocksruntime-dev \
-            libssl-dev libarchive-dev libplist-dev libxml2-dev uuid-dev \
-            git curl wget tar xz-utils unzip zip cmake ninja-build \
-            autoconf automake libtool pkg-config perl python3 fakeroot
+            libblocksruntime-dev libssl-dev libarchive-dev libplist-dev \
+            libxml2-dev uuid-dev git curl wget tar xz-utils unzip zip \
+            cmake ninja-build autoconf automake libtool pkg-config \
+            perl python3 fakeroot
 
-      - name: Build and Install cctools-port, ldid & trustcache
+      - name: Build and Install libtapi, cctools-port, ldid & trustcache
         run: |
           set -ex
           GH="https://github.com"
           mkdir -p /tmp/toolchain && cd /tmp/toolchain
+
+          git clone --depth 1 "$GH/tpoechtrager/apple-libtapi.git"
+          INSTALLPREFIX=/usr/local ./apple-libtapi/build.sh
+          sudo ./apple-libtapi/install.sh
+          sudo ldconfig
 
           git clone --depth 1 "$GH/tpoechtrager/apple-libdispatch.git"
           cmake -S apple-libdispatch -B apple-libdispatch/build -G Ninja \
@@ -67,16 +68,13 @@ jobs:
           git clone --depth 1 "$GH/tpoechtrager/cctools-port.git"
           cd cctools-port/cctools
           ./configure --prefix=/usr/local/cctools --target=aarch64-apple-darwin \
-            CPPFLAGS="-I/usr/local/include" LDFLAGS="-L/usr/local/lib"
+            --with-libtapi=/usr/local CPPFLAGS="-I/usr/local/include" LDFLAGS="-L/usr/local/lib"
           make -j$(nproc)
           sudo make install
+          for tool in ld libtool lipo install_name_tool codesign_allocate; do
+            sudo ln -sf "/usr/local/cctools/bin/aarch64-apple-darwin-$tool" "/usr/local/bin/$tool"
+          done
           sudo ln -sf /usr/local/cctools/bin/aarch64-apple-darwin-ld /usr/local/bin/ld64
-          sudo ln -sf /usr/local/cctools/bin/aarch64-apple-darwin-libtool /usr/local/bin/libtool
-          sudo ln -sf /usr/local/cctools/bin/aarch64-apple-darwin-lipo /usr/local/bin/lipo
-          sudo ln -sf /usr/local/cctools/bin/aarch64-apple-darwin-install_name_tool /usr/local/bin/install_name_tool
-          sudo ln -sf /usr/local/cctools/bin/aarch64-apple-darwin-codesign_allocate /usr/local/bin/codesign_allocate
-          sudo ln -sf /usr/local/cctools/bin/aarch64-apple-darwin-strip /usr/local/bin/apple-strip
-          sudo ln -sf /usr/local/cctools/bin/aarch64-apple-darwin-ar /usr/local/bin/apple-ar
 
       - name: Install THEOS & Patched iOS SDK
         run: |
@@ -97,18 +95,13 @@ jobs:
           sudo tee /usr/local/bin/xcrun > /dev/null << 'EOF'
           #!/usr/bin/env bash
           set -e
-          if [[ "$*" == *"--show-sdk-path"* ]]; then
-            echo "${SDKROOT}"
-            exit 0
-          fi
+          [[ "$*" == *"--show-sdk-path"* ]] && echo "${SDKROOT}" && exit 0
           if [[ "$*" == *"--find"* ]]; then
             TOOL="${@: -1}"
             command -v "$TOOL" || echo "/usr/local/bin/$TOOL"
             exit 0
           fi
-          while [[ "$1" == "--sdk" || "$1" == "iphoneos" || "$1" == "macosx" ]]; do
-            shift
-          done
+          while [[ "$1" == "--sdk" || "$1" == "iphoneos" || "$1" == "macosx" ]]; do shift; done
           exec "$@"
           EOF
           sudo chmod +x /usr/local/bin/xcrun
@@ -116,37 +109,18 @@ jobs:
           sudo tee /usr/local/bin/codesign > /dev/null << 'EOF'
           #!/usr/bin/env bash
           set -e
-          ENT=""
-          TARGET=""
+          ENT=""; TARGET=""
           while [[ $# -gt 0 ]]; do
             case "$1" in
-              --entitlements)
-                ENT="$2"
-                shift 2
-                ;;
-              --entitlements=*)
-                ENT="${1#*=}"
-                shift
-                ;;
-              -s|--sign)
-                shift 2
-                ;;
-              -*)
-                shift
-                ;;
-              *)
-                TARGET="$1"
-                shift
-                ;;
+              --entitlements) ENT="$2"; shift 2 ;;
+              --entitlements=*) ENT="${1#*=}"; shift ;;
+              -s|--sign) shift 2 ;;
+              -*) shift ;;
+              *) TARGET="$1"; shift ;;
             esac
           done
-          if [[ -n "$TARGET" ]]; then
-            if [[ -n "$ENT" ]]; then
-              exec ldid -S"$ENT" "$TARGET"
-            else
-              exec ldid -S "$TARGET"
-            fi
-          fi
+          [[ -n "$TARGET" && -n "$ENT" ]] && exec ldid -S"$ENT" "$TARGET"
+          [[ -n "$TARGET" ]] && exec ldid -S "$TARGET"
           EOF
           sudo chmod +x /usr/local/bin/codesign
 
@@ -156,78 +130,31 @@ jobs:
           set -e
           REAL_CLANG="/usr/bin/clang"
           APPLE_LD="/usr/local/cctools/bin/aarch64-apple-darwin-ld"
-          ARGS=()
-          ARCHS=()
-          HAS_TARGET=0
-          IS_COMPILE_ONLY=0
-          IOS_VER="15.0"
-          SYSROOT="${SDKROOT}"
-
+          ARGS=(); ARCHS=(); HAS_TARGET=0; IS_COMPILE=0; IOS_VER="15.0"; SYSROOT="${SDKROOT}"
           while [[ $# -gt 0 ]]; do
             case "$1" in
-              -c|-S|-E)
-                IS_COMPILE_ONLY=1
-                ARGS+=("$1")
-                shift
-                ;;
-              -arch)
-                ARCHS+=("$2")
-                shift 2
-                ;;
-              -isysroot)
-                SYSROOT="$2"
-                ARGS+=("$1" "$2")
-                shift 2
-                ;;
-              -target|--target=*)
-                HAS_TARGET=1
-                ARGS+=("$1")
-                shift
-                ;;
-              -miphoneos-version-min=*)
-                IOS_VER="${1#*=}"
-                shift
-                ;;
-              *)
-                ARGS+=("$1")
-                shift
-                ;;
+              -c|-S|-E) IS_COMPILE=1; ARGS+=("$1"); shift ;;
+              -arch) ARCHS+=("$2"); shift 2 ;;
+              -isysroot) SYSROOT="$2"; ARGS+=("$1" "$2"); shift 2 ;;
+              -target|--target=*) HAS_TARGET=1; ARGS+=("$1"); shift ;;
+              -miphoneos-version-min=*) IOS_VER="${1#*=}"; shift ;;
+              *) ARGS+=("$1"); shift ;;
             esac
           done
-
-          if [[ ${#ARCHS[@]} -eq 0 || $HAS_TARGET -eq 1 ]]; then
-            exec "$REAL_CLANG" -B/usr/local/cctools/bin "${ARGS[@]}"
-          fi
-
-          LINK_FLAGS=()
-          if [[ $IS_COMPILE_ONLY -eq 0 && -n "$SYSROOT" ]]; then
-            LINK_FLAGS+=(-Wl,-syslibroot,"$SYSROOT" -F"${SYSROOT}/System/Library/Frameworks" -F"${SYSROOT}/System/Library/PrivateFrameworks" -L"${SYSROOT}/usr/lib")
-          fi
-
+          [[ ${#ARCHS[@]} -eq 0 || $HAS_TARGET -eq 1 ]] && exec "$REAL_CLANG" -B/usr/local/cctools/bin "${ARGS[@]}"
+          LFLAGS=()
+          [[ $IS_COMPILE -eq 0 && -n "$SYSROOT" ]] && LFLAGS+=(-Wl,-syslibroot,"$SYSROOT" -F"$SYSROOT/System/Library/Frameworks" -F"$SYSROOT/System/Library/PrivateFrameworks" -L"$SYSROOT/usr/lib")
           if [[ ${#ARCHS[@]} -eq 1 ]]; then
-            ARCH="${ARCHS[0]}"
-            TRIPLE="${ARCH}-apple-ios${IOS_VER}"
-            exec "$REAL_CLANG" -target "$TRIPLE" -fuse-ld="$APPLE_LD" -B/usr/local/cctools/bin "${LINK_FLAGS[@]}" "${ARGS[@]}"
+            exec "$REAL_CLANG" -target "${ARCHS[0]}-apple-ios${IOS_VER}" -fuse-ld="$APPLE_LD" -B/usr/local/cctools/bin "${LFLAGS[@]}" "${ARGS[@]}"
           fi
-
-          OUT=""
-          CLEAN_ARGS=()
-          i=0
+          OUT=""; CLEAN_ARGS=(); i=0
           while [[ $i -lt ${#ARGS[@]} ]]; do
-            if [[ "${ARGS[$i]}" == "-o" ]]; then
-              OUT="${ARGS[$((i+1))]}"
-              i=$((i+2))
-            else
-              CLEAN_ARGS+=("${ARGS[$i]}")
-              i=$((i+1))
-            fi
+            if [[ "${ARGS[$i]}" == "-o" ]]; then OUT="${ARGS[$((i+1))]}"; i=$((i+2)); else CLEAN_ARGS+=("${ARGS[$i]}"); i=$((i+1)); fi
           done
-
           SLICES=()
           for ARCH in "${ARCHS[@]}"; do
-            TRIPLE="${ARCH}-apple-ios${IOS_VER}"
             SLICE="${OUT}.${ARCH}.tmp"
-            "$REAL_CLANG" -target "$TRIPLE" -fuse-ld="$APPLE_LD" -B/usr/local/cctools/bin "${LINK_FLAGS[@]}" "${CLEAN_ARGS[@]}" -o "$SLICE"
+            "$REAL_CLANG" -target "${ARCH}-apple-ios${IOS_VER}" -fuse-ld="$APPLE_LD" -B/usr/local/cctools/bin "${LFLAGS[@]}" "${CLEAN_ARGS[@]}" -o "$SLICE"
             SLICES+=("$SLICE")
           done
           lipo -create "${SLICES[@]}" -output "$OUT"
