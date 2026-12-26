@@ -159,11 +159,17 @@ jobs:
           ARGS=()
           ARCHS=()
           HAS_TARGET=0
+          IS_COMPILE_ONLY=0
           IOS_VER="15.0"
           SYSROOT="${SDKROOT}"
 
           while [[ $# -gt 0 ]]; do
             case "$1" in
+              -c|-S|-E)
+                IS_COMPILE_ONLY=1
+                ARGS+=("$1")
+                shift
+                ;;
               -arch)
                 ARCHS+=("$2")
                 shift 2
@@ -193,15 +199,15 @@ jobs:
             exec "$REAL_CLANG" -B/usr/local/cctools/bin "${ARGS[@]}"
           fi
 
-          SDK_FLAGS=()
-          if [[ -n "$SYSROOT" ]]; then
-            SDK_FLAGS+=(-F"${SYSROOT}/System/Library/Frameworks" -F"${SYSROOT}/System/Library/PrivateFrameworks" -L"${SYSROOT}/usr/lib")
+          LINK_FLAGS=()
+          if [[ $IS_COMPILE_ONLY -eq 0 && -n "$SYSROOT" ]]; then
+            LINK_FLAGS+=(-Wl,-syslibroot,"$SYSROOT" -F"${SYSROOT}/System/Library/Frameworks" -F"${SYSROOT}/System/Library/PrivateFrameworks" -L"${SYSROOT}/usr/lib")
           fi
 
           if [[ ${#ARCHS[@]} -eq 1 ]]; then
             ARCH="${ARCHS[0]}"
             TRIPLE="${ARCH}-apple-ios${IOS_VER}"
-            exec "$REAL_CLANG" -target "$TRIPLE" -fuse-ld="$APPLE_LD" -B/usr/local/cctools/bin "${SDK_FLAGS[@]}" "${ARGS[@]}"
+            exec "$REAL_CLANG" -target "$TRIPLE" -fuse-ld="$APPLE_LD" -B/usr/local/cctools/bin "${LINK_FLAGS[@]}" "${ARGS[@]}"
           fi
 
           OUT=""
@@ -221,7 +227,7 @@ jobs:
           for ARCH in "${ARCHS[@]}"; do
             TRIPLE="${ARCH}-apple-ios${IOS_VER}"
             SLICE="${OUT}.${ARCH}.tmp"
-            "$REAL_CLANG" -target "$TRIPLE" -fuse-ld="$APPLE_LD" -B/usr/local/cctools/bin "${SDK_FLAGS[@]}" "${CLEAN_ARGS[@]}" -o "$SLICE"
+            "$REAL_CLANG" -target "$TRIPLE" -fuse-ld="$APPLE_LD" -B/usr/local/cctools/bin "${LINK_FLAGS[@]}" "${CLEAN_ARGS[@]}" -o "$SLICE"
             SLICES+=("$SLICE")
           done
           lipo -create "${SLICES[@]}" -output "$OUT"
