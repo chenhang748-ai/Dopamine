@@ -89,7 +89,7 @@ jobs:
           rm "$THEOS/sdks/iPhoneOS16.5.sdk.tar.xz"
           echo "SDKROOT=${THEOS}/sdks/iPhoneOS16.5.sdk" >> $GITHUB_ENV
 
-      - name: Install xcrun, codesign & Apple-clang Wrapper Shims
+      - name: Install xcrun, codesign, iOS compiler-rt & Apple-clang Shims
         run: |
           set -ex
           sudo tee /usr/local/bin/xcrun > /dev/null << 'EOF'
@@ -125,6 +125,25 @@ jobs:
           sudo chmod +x /usr/local/bin/codesign
 
           sudo mkdir -p /usr/local/apple-shim
+          cat << 'EOF' > /tmp/ios_rt.c
+          #include <stdint.h>
+          #include <stdlib.h>
+          #include <string.h>
+          #include <sys/sysctl.h>
+          int32_t __isPlatformVersionAtLeast(uint32_t platform, uint32_t major, uint32_t minor, uint32_t subminor) {
+              char osrelease[64] = {0};
+              size_t size = sizeof(osrelease);
+              if (sysctlbyname("kern.osrelease", osrelease, &size, NULL, 0) != 0) return 1;
+              uint32_t darwin_major = (uint32_t)atoi(osrelease);
+              uint32_t ios_major = (darwin_major >= 6) ? (darwin_major - 6) : 0;
+              if (ios_major != major) return ios_major > major;
+              return 1;
+          }
+          EOF
+          clang -target arm64-apple-ios11.0 -isysroot "${SDKROOT}" -c /tmp/ios_rt.c -o /tmp/ios_rt_arm64.o
+          clang -target arm64e-apple-ios11.0 -isysroot "${SDKROOT}" -c /tmp/ios_rt.c -o /tmp/ios_rt_arm64e.o
+          sudo /usr/local/cctools/bin/aarch64-apple-darwin-libtool /tmp/ios_rt_arm64.o /tmp/ios_rt_arm64e.o -o /usr/local/apple-shim/libios_rt.a
+
           sudo tee /usr/local/apple-shim/clang > /dev/null << 'EOF'
           #!/usr/bin/env bash
           set -e
@@ -143,7 +162,7 @@ jobs:
           done
           [[ ${#ARCHS[@]} -eq 0 || $HAS_TARGET -eq 1 ]] && exec "$REAL_CLANG" -B/usr/local/cctools/bin "${ARGS[@]}"
           LFLAGS=()
-          [[ $IS_COMPILE -eq 0 && -n "$SYSROOT" ]] && LFLAGS+=(-Wl,-syslibroot,"$SYSROOT" -F"$SYSROOT/System/Library/Frameworks" -F"$SYSROOT/System/Library/PrivateFrameworks" -L"$SYSROOT/usr/lib")
+          [[ $IS_COMPILE -eq 0 && -n "$SYSROOT" ]] && LFLAGS+=(-Wl,-syslibroot,"$SYSROOT" -F"$SYSROOT/System/Library/Frameworks" -F"$SYSROOT/System/Library/PrivateFrameworks" -L"$SYSROOT/usr/lib" /usr/local/apple-shim/libios_rt.a)
           if [[ ${#ARCHS[@]} -eq 1 ]]; then
             exec "$REAL_CLANG" -target "${ARCHS[0]}-apple-ios${IOS_VER}" -fuse-ld="$APPLE_LD" -B/usr/local/cctools/bin "${LFLAGS[@]}" "${ARGS[@]}"
           fi
