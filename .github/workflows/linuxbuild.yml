@@ -213,8 +213,11 @@ jobs:
           unzip -q /tmp/dopamine-prebuilt/Dopamine.ipa -d /tmp/dopamine-prebuilt/extracted
           tar -xf /tmp/dopamine-prebuilt/extracted/Payload/Dopamine.app/basebin.tar -C /tmp/dopamine-prebuilt/
           mkdir -p BaseBin/MachOMerger/.build/debug
-          find /tmp/dopamine-prebuilt -name "MachOMerger" -type f -exec cp {} BaseBin/MachOMerger/.build/debug/MachOMerger \;
+          FOUND=$(find /tmp/dopamine-prebuilt -name "MachOMerger" -type f | head -n 1)
+          test -s "$FOUND"
+          cp "$FOUND" BaseBin/MachOMerger/.build/debug/MachOMerger
           chmod +x BaseBin/MachOMerger/.build/debug/MachOMerger
+          sed -i 's/^\([[:space:]]*\)swift build.*/\1@echo "Using prebuilt MachOMerger"/' BaseBin/MachOMerger/Makefile
 
       - name: Build
         run: |
