@@ -32,18 +32,48 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install Dependencies
+      - name: Install Linux Build Dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            build-essential clang lld llvm \
-            libssl-dev libarchive-dev libplist-dev \
-            git curl wget tar xz-utils unzip zip \
-            perl python3 fakeroot
+            build-essential clang lld llvm llvm-dev libclang-dev \
+            libssl-dev libarchive-dev libplist-dev libxml2-dev uuid-dev \
+            git curl wget tar xz-utils unzip zip cmake ninja-build \
+            autoconf automake libtool pkg-config perl python3 fakeroot
 
-      - name: Install THEOS & iOS SDK
+      - name: Build and Install cctools-port, ldid & trustcache
         run: |
-          set -x
+          set -ex
+          GH="https://github.com"
+          mkdir -p /tmp/toolchain && cd /tmp/toolchain
+
+          # 1. Build ldid (Procursus fork)
+          git clone --depth 1 "$GH/ProcursusTeam/ldid.git"
+          make -C ldid -j$(nproc)
+          sudo cp ldid/ldid /usr/local/bin/
+
+          # 2. Build trustcache
+          git clone --depth 1 "$GH/CRKatri/trustcache.git"
+          make -C trustcache -j$(nproc) OPENSSL=1
+          sudo cp trustcache/trustcache /usr/local/bin/
+
+          # 3. Build cctools-port (ld64, libtool, lipo, install_name_tool, codesign_allocate)
+          git clone --depth 1 "$GH/tpoechtrager/cctools-port.git"
+          cd cctools-port/cctools
+          ./configure --prefix=/usr/local/cctools --target=aarch64-apple-darwin
+          make -j$(nproc)
+          sudo make install
+          sudo ln -sf /usr/local/cctools/bin/aarch64-apple-darwin-ld /usr/local/bin/ld64
+          sudo ln -sf /usr/local/cctools/bin/aarch64-apple-darwin-libtool /usr/local/bin/libtool
+          sudo ln -sf /usr/local/cctools/bin/aarch64-apple-darwin-lipo /usr/local/bin/lipo
+          sudo ln -sf /usr/local/cctools/bin/aarch64-apple-darwin-install_name_tool /usr/local/bin/install_name_tool
+          sudo ln -sf /usr/local/cctools/bin/aarch64-apple-darwin-codesign_allocate /usr/local/bin/codesign_allocate
+          sudo ln -sf /usr/local/cctools/bin/aarch64-apple-darwin-strip /usr/local/bin/apple-strip
+          sudo ln -sf /usr/local/cctools/bin/aarch64-apple-darwin-ar /usr/local/bin/apple-ar
+
+      - name: Install THEOS & Patched iOS SDK
+        run: |
+          set -ex
           GH="https://github.com"
           export BASEDIR="$(pwd)"
           export THEOS="${BASEDIR}/theos"
@@ -52,19 +82,104 @@ jobs:
           curl -fL "$GH/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz" -o "$THEOS/sdks/iPhoneOS16.5.sdk.tar.xz"
           tar -xf "$THEOS/sdks/iPhoneOS16.5.sdk.tar.xz" -C "$THEOS/sdks"
           rm "$THEOS/sdks/iPhoneOS16.5.sdk.tar.xz"
+          echo "SDKROOT=${THEOS}/sdks/iPhoneOS16.5.sdk" >> $GITHUB_ENV
 
-      - name: Build and Install trustcache
+      - name: Install xcrun & Apple-clang Wrapper Shims
         run: |
-          set -x
-          GH="https://github.com"
-          git clone "$GH/CRKatri/trustcache.git"
-          cd trustcache
-          make -j$(nproc) OPENSSL=1
-          sudo cp trustcache /usr/local/bin/
+          set -ex
+          # Shim 1: xcrun wrapper so Makefiles find the iOS SDK and cctools
+          sudo tee /usr/local/bin/xcrun > /dev/null << 'EOF'
+          #!/usr/bin/env bash
+          if [[ "$*" == *"--show-sdk-path"* ]]; then
+            echo "${SDKROOT}"
+            exit 0
+          fi
+          if [[ "$*" == *"--find"* ]]; then
+            TOOL="${@: -1}"
+            command -v "$TOOL" || echo "/usr/local/bin/$TOOL"
+            exit 0
+          fi
+          while [[ "$1" == "--sdk" || "$1" == "iphoneos" || "$1" == "macosx" ]]; do
+            shift
+          done
+          exec "$@"
+          EOF
+          sudo chmod +x /usr/local/bin/xcrun
+
+          # Shim 2: Apple-style clang wrapper translating -arch arm64/arm64e to LLVM targets
+          sudo mkdir -p /usr/local/apple-shim
+          sudo tee /usr/local/apple-shim/clang > /dev/null << 'EOF'
+          #!/usr/bin/env bash
+          REAL_CLANG="/usr/bin/clang"
+          ARGS=()
+          ARCHS=()
+          HAS_TARGET=0
+
+          while [[ $# -gt 0 ]]; do
+            case "$1" in
+              -arch)
+                ARCHS+=("$2")
+                shift 2
+                ;;
+              -target|--target=*)
+                HAS_TARGET=1
+                ARGS+=("$1")
+                shift
+                ;;
+              -miphoneos-version-min=*)
+                VER="${1#*=}"
+                ARGS+=("-mtargetos=ios${VER}")
+                shift
+                ;;
+              *)
+                ARGS+=("$1")
+                shift
+                ;;
+            esac
+          done
+
+          if [[ ${#ARCHS[@]} -eq 0 || $HAS_TARGET -eq 1 ]]; then
+            exec "$REAL_CLANG" -B/usr/local/cctools/bin "${ARGS[@]}"
+          fi
+
+          # Single arch compile/link
+          if [[ ${#ARCHS[@]} -eq 1 ]]; then
+            ARCH="${ARCHS[0]}"
+            [[ "$ARCH" == "arm64" ]] && TRIPLE="arm64-apple-ios15.0" || TRIPLE="arm64e-apple-ios15.0"
+            exec "$REAL_CLANG" -target "$TRIPLE" -B/usr/local/cctools/bin "${ARGS[@]}"
+          fi
+
+          # Fat binary (arm64 + arm64e) compile/link -> lipo
+          OUT=""
+          CLEAN_ARGS=()
+          i=0
+          while [[ $i -lt ${#ARGS[@]} ]]; do
+            if [[ "${ARGS[$i]}" == "-o" ]]; then
+              OUT="${ARGS[$((i+1))]}"
+              i=$((i+2))
+            else
+              CLEAN_ARGS+=("${ARGS[$i]}")
+              i=$((i+1))
+            fi
+          done
+
+          SLICES=()
+          for ARCH in "${ARCHS[@]}"; do
+            [[ "$ARCH" == "arm64" ]] && TRIPLE="arm64-apple-ios15.0" || TRIPLE="arm64e-apple-ios15.0"
+            SLICE="${OUT}.${ARCH}.tmp"
+            "$REAL_CLANG" -target "$TRIPLE" -B/usr/local/cctools/bin "${CLEAN_ARGS[@]}" -o "$SLICE"
+            SLICES+=("$SLICE")
+          done
+          lipo -create "${SLICES[@]}" -output "$OUT"
+          rm -f "${SLICES[@]}"
+          EOF
+          sudo chmod +x /usr/local/apple-shim/clang
+          sudo ln -sf /usr/local/apple-shim/clang /usr/local/apple-shim/clang++
+          echo "/usr/local/apple-shim" >> $GITHUB_PATH
 
       - name: Set Environment Variables
         run: |
-          set -x
+          set -ex
           T2=$(TZ=UTC-2 date +'%Y%m%d_%H%M%S')
           TS=$(date -d "$(TZ=UTC-2 date +'%Y-%m-%d %H:%M:%S')" +%s)
           SHASH=$(git rev-parse --short HEAD)
@@ -74,15 +189,16 @@ jobs:
 
       - name: Download Bootstraps
         run: |
-          set -x
+          set -ex
           cd Application/Dopamine/Resources
           ./download_bootstraps.sh
 
       - name: Build
         run: |
-          set -x
+          set -ex
           export BASEDIR="$(pwd)"
           export THEOS="${BASEDIR}/theos"
+          export PATH="/usr/local/apple-shim:/usr/local/cctools/bin:$PATH"
           make -j$(nproc) NIGHTLY=1
 
       - name: Upload Artifact
