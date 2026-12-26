@@ -108,8 +108,18 @@ jobs:
           tar -xf "$THEOS/sdks/iPhoneOS16.5.sdk.tar.xz" -C "$THEOS/sdks"
           rm "$THEOS/sdks/iPhoneOS16.5.sdk.tar.xz"
           SDK_DIR="${THEOS}/sdks/iPhoneOS16.5.sdk"
-          mkdir -p "$SDK_DIR/usr/include/xpc"
-          cp -f BaseBin/_external/include/xpc/* "$SDK_DIR/usr/include/xpc/"
+          python3 - "$SDK_DIR/usr/include" <<'PY'
+          import pathlib, shutil, sys
+          src = pathlib.Path("BaseBin/_external/include")
+          dst = pathlib.Path(sys.argv[1])
+          for p in src.rglob("*"):
+              target = dst / p.relative_to(src)
+              if p.is_dir():
+                  target.mkdir(parents=True, exist_ok=True)
+              elif not target.exists():
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(p, target)
+          PY
           echo "SDKROOT=${SDK_DIR}" >> $GITHUB_ENV
 
       - name: Install xcrun, codesign, iOS compiler-rt & Apple-clang Shims
