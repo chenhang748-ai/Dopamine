@@ -37,7 +37,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             build-essential clang lld llvm llvm-dev libclang-dev \
-            libblocksruntime-dev libdispatch-dev \
+            libblocksruntime-dev \
             libssl-dev libarchive-dev libplist-dev libxml2-dev uuid-dev \
             git curl wget tar xz-utils unzip zip cmake ninja-build \
             autoconf automake libtool pkg-config perl python3 fakeroot
@@ -48,20 +48,30 @@ jobs:
           GH="https://github.com"
           mkdir -p /tmp/toolchain && cd /tmp/toolchain
 
-          # 1. Build ldid (Procursus fork)
+          # 1. Build apple-libdispatch (provides libdispatch + BlocksRuntime headers/libs)
+          git clone --depth 1 "$GH/tpoechtrager/apple-libdispatch.git"
+          cmake -S apple-libdispatch -B apple-libdispatch/build -G Ninja \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_INSTALL_PREFIX=/usr/local
+          ninja -C apple-libdispatch/build
+          sudo ninja -C apple-libdispatch/build install
+          sudo ldconfig
+
+          # 2. Build ldid (Procursus fork)
           git clone --depth 1 "$GH/ProcursusTeam/ldid.git"
           make -C ldid -j$(nproc)
           sudo cp ldid/ldid /usr/local/bin/
 
-          # 2. Build trustcache
+          # 3. Build trustcache
           git clone --depth 1 "$GH/CRKatri/trustcache.git"
           make -C trustcache -j$(nproc) OPENSSL=1
           sudo cp trustcache/trustcache /usr/local/bin/
 
-          # 3. Build cctools-port (ld64, libtool, lipo, install_name_tool, codesign_allocate)
+          # 4. Build cctools-port (ld64, libtool, lipo, install_name_tool, codesign_allocate)
           git clone --depth 1 "$GH/tpoechtrager/cctools-port.git"
           cd cctools-port/cctools
-          ./configure --prefix=/usr/local/cctools --target=aarch64-apple-darwin
+          ./configure --prefix=/usr/local/cctools --target=aarch64-apple-darwin \
+            CPPFLAGS="-I/usr/local/include" LDFLAGS="-L/usr/local/lib"
           make -j$(nproc)
           sudo make install
           sudo ln -sf /usr/local/cctools/bin/aarch64-apple-darwin-ld /usr/local/bin/ld64
