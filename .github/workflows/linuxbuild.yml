@@ -264,11 +264,39 @@ jobs:
 
       - name: Build
         run: |
-          set -ex
+          set -euo pipefail
           export BASEDIR="$(pwd)"
           export THEOS="${BASEDIR}/theos"
           export PATH="/usr/local/apple-shim:/usr/local/cctools/bin:$PATH"
-          make -j$(nproc) NIGHTLY=1
+          {
+            make -C BaseBin -j$(nproc)
+            make -C Packages -j$(nproc)
+            make -C Standalone -j$(nproc)
+            bash .github/scripts/build_ipa_linux.sh
+          } 2>&1 | tee /tmp/build.log
+
+      - name: Show Build Errors
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          path = pathlib.Path('/tmp/build.log')
+          if not path.exists():
+              print('::error::Build log was not created')
+              raise SystemExit(0)
+          lines = path.read_text(errors='replace').splitlines()
+          hits = [l for l in lines if ('error:' in l or 'Error ' in l or 'fatal error' in l or 'No such file' in l or 'not found' in l or 'undefined symbol' in l or 'failed' in l.lower())]
+          for line in hits[-25:]:
+              print('::error::' + line.replace('%', '%25').replace('\n', '%0A')[:900])
+          print('::error::Last log lines: ' + ' | '.join(lines[-5:])[:900])
+          PY
+
+      - name: Upload Build Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: /tmp/build.log
 
       - name: Upload Artifact
         id: dopamine-latest-upload
