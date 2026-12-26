@@ -101,6 +101,7 @@ jobs:
           # Shim 1: xcrun wrapper so Makefiles find the iOS SDK and cctools
           sudo tee /usr/local/bin/xcrun > /dev/null << 'EOF'
           #!/usr/bin/env bash
+          set -e
           if [[ "$*" == *"--show-sdk-path"* ]]; then
             echo "${SDKROOT}"
             exit 0
@@ -121,7 +122,9 @@ jobs:
           sudo mkdir -p /usr/local/apple-shim
           sudo tee /usr/local/apple-shim/clang > /dev/null << 'EOF'
           #!/usr/bin/env bash
+          set -e
           REAL_CLANG="/usr/bin/clang"
+          APPLE_LD="/usr/local/cctools/bin/aarch64-apple-darwin-ld"
           ARGS=()
           ARCHS=()
           HAS_TARGET=0
@@ -157,7 +160,7 @@ jobs:
           if [[ ${#ARCHS[@]} -eq 1 ]]; then
             ARCH="${ARCHS[0]}"
             [[ "$ARCH" == "arm64" ]] && TRIPLE="arm64-apple-ios15.0" || TRIPLE="arm64e-apple-ios15.0"
-            exec "$REAL_CLANG" -target "$TRIPLE" -B/usr/local/cctools/bin "${ARGS[@]}"
+            exec "$REAL_CLANG" -target "$TRIPLE" -fuse-ld="$APPLE_LD" -B/usr/local/cctools/bin "${ARGS[@]}"
           fi
 
           # Fat binary (arm64 + arm64e) compile/link -> lipo
@@ -178,7 +181,7 @@ jobs:
           for ARCH in "${ARCHS[@]}"; do
             [[ "$ARCH" == "arm64" ]] && TRIPLE="arm64-apple-ios15.0" || TRIPLE="arm64e-apple-ios15.0"
             SLICE="${OUT}.${ARCH}.tmp"
-            "$REAL_CLANG" -target "$TRIPLE" -B/usr/local/cctools/bin "${CLEAN_ARGS[@]}" -o "$SLICE"
+            "$REAL_CLANG" -target "$TRIPLE" -fuse-ld="$APPLE_LD" -B/usr/local/cctools/bin "${CLEAN_ARGS[@]}" -o "$SLICE"
             SLICES+=("$SLICE")
           done
           lipo -create "${SLICES[@]}" -output "$OUT"
