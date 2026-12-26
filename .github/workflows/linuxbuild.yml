@@ -48,7 +48,6 @@ jobs:
           GH="https://github.com"
           mkdir -p /tmp/toolchain && cd /tmp/toolchain
 
-          # 1. Build apple-libdispatch (provides libdispatch + BlocksRuntime headers/libs)
           git clone --depth 1 "$GH/tpoechtrager/apple-libdispatch.git"
           cmake -S apple-libdispatch -B apple-libdispatch/build -G Ninja \
             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
@@ -57,17 +56,14 @@ jobs:
           sudo ninja -C apple-libdispatch/build install
           sudo ldconfig
 
-          # 2. Build ldid (Procursus fork)
           git clone --depth 1 "$GH/ProcursusTeam/ldid.git"
           make -C ldid -j$(nproc)
           sudo cp ldid/ldid /usr/local/bin/
 
-          # 3. Build trustcache
           git clone --depth 1 "$GH/CRKatri/trustcache.git"
           make -C trustcache -j$(nproc) OPENSSL=1
           sudo cp trustcache/trustcache /usr/local/bin/
 
-          # 4. Build cctools-port (ld64, libtool, lipo, install_name_tool, codesign_allocate)
           git clone --depth 1 "$GH/tpoechtrager/cctools-port.git"
           cd cctools-port/cctools
           ./configure --prefix=/usr/local/cctools --target=aarch64-apple-darwin \
@@ -98,7 +94,6 @@ jobs:
       - name: Install xcrun, codesign & Apple-clang Wrapper Shims
         run: |
           set -ex
-          # Shim 1: xcrun wrapper so Makefiles find the iOS SDK and cctools
           sudo tee /usr/local/bin/xcrun > /dev/null << 'EOF'
           #!/usr/bin/env bash
           set -e
@@ -118,7 +113,6 @@ jobs:
           EOF
           sudo chmod +x /usr/local/bin/xcrun
 
-          # Shim 2: codesign wrapper mapping ad-hoc + entitlements calls to ldid
           sudo tee /usr/local/bin/codesign > /dev/null << 'EOF'
           #!/usr/bin/env bash
           set -e
@@ -156,7 +150,6 @@ jobs:
           EOF
           sudo chmod +x /usr/local/bin/codesign
 
-          # Shim 3: Apple-style clang wrapper translating -arch arm64/arm64e to LLVM targets
           sudo mkdir -p /usr/local/apple-shim
           sudo tee /usr/local/apple-shim/clang > /dev/null << 'EOF'
           #!/usr/bin/env bash
@@ -167,11 +160,17 @@ jobs:
           ARCHS=()
           HAS_TARGET=0
           IOS_VER="15.0"
+          SYSROOT="${SDKROOT}"
 
           while [[ $# -gt 0 ]]; do
             case "$1" in
               -arch)
                 ARCHS+=("$2")
+                shift 2
+                ;;
+              -isysroot)
+                SYSROOT="$2"
+                ARGS+=("$1" "$2")
                 shift 2
                 ;;
               -target|--target=*)
@@ -194,14 +193,17 @@ jobs:
             exec "$REAL_CLANG" -B/usr/local/cctools/bin "${ARGS[@]}"
           fi
 
-          # Single arch compile/link
+          SDK_FLAGS=()
+          if [[ -n "$SYSROOT" ]]; then
+            SDK_FLAGS+=(-F"${SYSROOT}/System/Library/Frameworks" -F"${SYSROOT}/System/Library/PrivateFrameworks" -L"${SYSROOT}/usr/lib")
+          fi
+
           if [[ ${#ARCHS[@]} -eq 1 ]]; then
             ARCH="${ARCHS[0]}"
             TRIPLE="${ARCH}-apple-ios${IOS_VER}"
-            exec "$REAL_CLANG" -target "$TRIPLE" -fuse-ld="$APPLE_LD" -B/usr/local/cctools/bin "${ARGS[@]}"
+            exec "$REAL_CLANG" -target "$TRIPLE" -fuse-ld="$APPLE_LD" -B/usr/local/cctools/bin "${SDK_FLAGS[@]}" "${ARGS[@]}"
           fi
 
-          # Fat binary (arm64 + arm64e) compile/link -> lipo
           OUT=""
           CLEAN_ARGS=()
           i=0
@@ -219,7 +221,7 @@ jobs:
           for ARCH in "${ARCHS[@]}"; do
             TRIPLE="${ARCH}-apple-ios${IOS_VER}"
             SLICE="${OUT}.${ARCH}.tmp"
-            "$REAL_CLANG" -target "$TRIPLE" -fuse-ld="$APPLE_LD" -B/usr/local/cctools/bin "${CLEAN_ARGS[@]}" -o "$SLICE"
+            "$REAL_CLANG" -target "$TRIPLE" -fuse-ld="$APPLE_LD" -B/usr/local/cctools/bin "${SDK_FLAGS[@]}" "${CLEAN_ARGS[@]}" -o "$SLICE"
             SLICES+=("$SLICE")
           done
           lipo -create "${SLICES[@]}" -output "$OUT"
