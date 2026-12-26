@@ -94,7 +94,8 @@ jobs:
             sudo ln -sf "/usr/local/cctools/bin/aarch64-apple-darwin-$tool" "/usr/local/bin/$tool"
           done
           sudo ln -sf /usr/local/cctools/bin/aarch64-apple-darwin-ld /usr/local/bin/ld64
-                - name: Install THEOS & Patched iOS SDK
+
+      - name: Install THEOS & Patched iOS SDK
         run: |
           set -ex
           GH="https://github.com"
