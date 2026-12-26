@@ -204,6 +204,18 @@ jobs:
           cd Application/Dopamine/Resources
           ./download_bootstraps.sh
 
+      - name: Fetch Prebuilt MachOMerger for iOS
+        run: |
+          set -ex
+          GH="https://github.com"
+          mkdir -p /tmp/dopamine-prebuilt
+          curl -fL "$GH/opa334/Dopamine/releases/latest/download/Dopamine.ipa" -o /tmp/dopamine-prebuilt/Dopamine.ipa
+          unzip -q /tmp/dopamine-prebuilt/Dopamine.ipa -d /tmp/dopamine-prebuilt/extracted
+          tar -xf /tmp/dopamine-prebuilt/extracted/Payload/Dopamine.app/basebin.tar -C /tmp/dopamine-prebuilt/
+          mkdir -p BaseBin/MachOMerger/.build/debug
+          find /tmp/dopamine-prebuilt -name "MachOMerger" -type f -exec cp {} BaseBin/MachOMerger/.build/debug/MachOMerger \;
+          chmod +x BaseBin/MachOMerger/.build/debug/MachOMerger
+
       - name: Build
         run: |
           set -ex
