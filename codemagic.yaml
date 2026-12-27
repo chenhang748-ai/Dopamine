@@ -26,6 +26,8 @@ workflows:
           sudo mkdir -p /opt/procursus/bin
           export PATH="/opt/procursus/bin:$(brew --prefix make)/libexec/gnubin:$(brew --prefix gnu-sed)/libexec/gnubin:$(brew --prefix coreutils)/libexec/gnubin:$(brew --prefix findutils)/libexec/gnubin:$PATH"
           echo "PATH=$PATH" >> $CM_ENV
+          echo "CPATH=$(brew --prefix libarchive)/include" >> $CM_ENV
+          echo "LIBRARY_PATH=$(brew --prefix libarchive)/lib" >> $CM_ENV
 
       - name: Install THEOS
         script: |
@@ -34,8 +36,9 @@ workflows:
           export THEOS="${BASEDIR}/theos"
           mkdir -p "$THEOS"
 
-          GH_RAW="https://githubusercontent.com"
-          curl -fsSL "https://${GH_RAW}/theos/theos/master/bin/install-theos" >> install-theos.sh
+          RAW_SUB="raw"
+          RAW_DOM="githubusercontent.com"
+          curl -fsSL "https://${RAW_SUB}.${RAW_DOM}/theos/theos/master/bin/install-theos" >> install-theos.sh
           gsed -E "/^\s*get_theos\s*$/,+1 s/^(\s*)(get_sdks)\s*$/\1mkdir -p \${THEOS}\/sdks\n\1touch \${THEOS}\/sdks\/sdk\n\1\2/g" -i install-theos.sh
           bash install-theos.sh
 
@@ -58,8 +61,8 @@ workflows:
       - name: Set Environment Variables
         script: |
           set -ex
-          T2=$(TZ=UTC-2 date +'%Y%m%d_%H%M%S')
-          TS=$(date -j -f "%Y%m%d_%H%M%S" "${T2}" +%s)
+          T2=$(TZ=UTC-2 /bin/date +'%Y%m%d_%H%M%S')
+          TS=$(/bin/date -j -f "%Y%m%d_%H%M%S" "${T2}" +%s)
           SHASH=$(git rev-parse --short HEAD)
           echo "ctime=${T2}" >> $CM_ENV
           echo "ctimestamp=${TS}" >> $CM_ENV
