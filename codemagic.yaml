@@ -22,7 +22,7 @@ workflows:
       - name: Install Procursus & GNU tools
         script: |
           set -ex
-          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install make coreutils findutils gnu-sed libarchive openssl@3 ldid
+          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install make coreutils findutils gnu-sed libarchive openssl@3 ldid dpkg
 
           sudo mkdir -p /opt/procursus/bin
           sudo ln -sf "$(which ldid)" /opt/procursus/bin/ldid
