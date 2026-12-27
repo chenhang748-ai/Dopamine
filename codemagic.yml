@@ -1,0 +1,86 @@
+workflows:
+  dopamine-build:
+    name: "Dopamine: build and upload"
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      xcode: 16.2
+    triggering:
+      events:
+        - push
+        - pull_request
+      branch_patterns:
+        - pattern: '*'
+          include: true
+      cancel_previous_builds: true
+    scripts:
+      - name: Init submodules
+        script: |
+          git submodule update --init --recursive
+
+      - name: Install Procursus & GNU tools
+        script: |
+          set -ex
+          # Install Homebrew equivalents for coreutils, findutils, gnu-sed, make, and libarchive
+          brew install make coreutils findutils gnu-sed libarchive openssl@3
+
+          # Bootstrap Procursus for ldid (replaces dhinakg/procursus-action)
+          sudo mkdir -p /opt/procursus
+          curl -fsSL https://procurs.us -o bootstrap.tar.zst
+          brew install zstd
+          zstd -d bootstrap.tar.zst -o bootstrap.tar
+          sudo tar -xpkf bootstrap.tar -C /
+          rm -f bootstrap.tar.zst bootstrap.tar
+          export PATH="/opt/procursus/bin:/opt/procursus/sbin:$(brew --prefix make)/libexec/gnubin:$(brew --prefix gnu-sed)/libexec/gnubin:$(brew --prefix coreutils)/libexec/gnubin:$(brew --prefix findutils)/libexec/gnubin:$PATH"
+          sudo /opt/procursus/bin/apt-get update
+          sudo /opt/procursus/bin/apt-get install -y --allow-unauthenticated ldid
+          echo "PATH=$PATH" >> $CM_ENV
+
+      - name: Install THEOS
+        script: |
+          set -ex
+          export BASEDIR="$(pwd)"
+          export THEOS="${BASEDIR}/theos"
+          mkdir -p "$THEOS"
+          curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos >> install-theos.sh
+          gsed -E "/^\s*get_theos\s*$/,+1 s/^(\s*)(get_sdks)\s*$/\1mkdir -p \${THEOS}\/sdks\n\1touch \${THEOS}\/sdks\/sdk\n\1\2/g" -i install-theos.sh
+          bash install-theos.sh
+          curl -L https://github.com --output "$THEOS/sdks/iPhoneOS16.5.sdk.tar.xz"
+          tar -xf "$THEOS/sdks/iPhoneOS16.5.sdk.tar.xz" -C "$THEOS/sdks"
+          rm -f "$THEOS/sdks/iPhoneOS16.5.sdk.tar.xz"
+
+      - name: Build and Install trustcache
+        script: |
+          set -ex
+          git clone https://github.com
+          cd trustcache
+          export CFLAGS="$CFLAGS -I$(brew --prefix openssl@3)/include -arch arm64"
+          export LDFLAGS="$LDFLAGS -L$(brew --prefix openssl@3)/lib -arch arm64"
+          gmake -j$(sysctl -n hw.logicalcpu) OPENSSL=1
+          sudo cp trustcache /opt/procursus/bin/
+
+      - name: Set Environment Variables
+        script: |
+          set -ex
+          T2=$(TZ=UTC-2 date +'%Y%m%d_%H%M%S')
+          TS=$(date -j -f "%Y%m%d_%H%M%S" "${T2}" +%s)
+          SHASH=$(git rev-parse --short HEAD)
+          echo "ctime=${T2}" >> $CM_ENV
+          echo "ctimestamp=${TS}" >> $CM_ENV
+          echo "shorthash=${SHASH}" >> $CM_ENV
+
+      - name: Download Bootstraps
+        script: |
+          set -ex
+          cd Application/Dopamine/Resources
+          ./download_bootstraps.sh
+
+      - name: Build
+        script: |
+          set -ex
+          export BASEDIR="$(pwd)"
+          export THEOS="${BASEDIR}/theos"
+          gmake -j$(sysctl -n hw.logicalcpu) NIGHTLY=1
+
+    artifacts:
+      - Application/Dopamine.ipa
