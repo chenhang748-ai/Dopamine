@@ -215,6 +215,12 @@ jobs:
           sudo chmod +x /usr/local/apple-shim/clang
           sudo ln -sf /usr/local/apple-shim/clang /usr/local/apple-shim/clang++
           echo "/usr/local/apple-shim" >> $GITHUB_PATH
+
+          # Make "$(brew --prefix)/opt/libarchive" in the Makefiles resolve on Linux
+          printf '#!/bin/sh\necho /opt/homebrew\n' | sudo tee /usr/local/bin/brew > /dev/null
+          sudo chmod +x /usr/local/bin/brew
+          sudo mkdir -p /opt/homebrew/opt
+          sudo ln -sfn /opt/libarchive /opt/homebrew/opt/libarchive
       - name: Cross-Compile libarchive for iOS
         if: steps.cache-toolchain.outputs.cache-hit != 'true'
         run: |
@@ -280,11 +286,28 @@ jobs:
           p.write_text(t)
           PY
 
+          # rootlesshooks is a Theos tweak; reuse the official prebuilt dylib instead of building it
+          RL=$(find /tmp/dopamine-prebuilt -name "rootlesshooks.dylib" -type f | head -n 1)
+          test -s "$RL"
+          mkdir -p BaseBin/rootlesshooks/.theos/obj
+          cp "$RL" BaseBin/rootlesshooks/.theos/obj/rootlesshooks.dylib
+          chmod +x BaseBin/rootlesshooks/.theos/obj/rootlesshooks.dylib
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path("BaseBin/Makefile")
+          t = p.read_text()
+          t = t.replace("\t$(MAKE) -C rootlesshooks\n", "\t@echo \"Using prebuilt rootlesshooks\"\n")
+          p.write_text(t)
+          PY
+
       - name: Build
         run: |
           set -euo pipefail
           export BASEDIR="$(pwd)"
           export THEOS="${BASEDIR}/theos"
+          export BUILD_STANDALONE=0
+          export NIGHTLY=1
+          export COMMIT_HASH="$(git rev-parse HEAD)"
           export PATH="/usr/local/apple-shim:/usr/local/cctools/bin:$PATH"
           {
             make -C BaseBin -j$(nproc)
