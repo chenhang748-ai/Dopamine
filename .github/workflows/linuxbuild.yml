@@ -38,9 +38,9 @@ jobs:
             cmake ninja-build autoconf automake libtool pkg-config \
             perl python3 fakeroot zstd
 
-      - name: Cache Toolchain
+      - name: Restore Toolchain Cache
         id: cache-toolchain
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             /usr/local/cctools
@@ -54,7 +54,7 @@ jobs:
             /usr/local/bin/install_name_tool
             /usr/local/bin/codesign_allocate
             /opt/libarchive
-          key: ios-linux-toolchain-v2-${{ runner.os }}
+          key: ios-linux-toolchain-v3-${{ runner.os }}
 
       - name: Build and Install libtapi, cctools-port, ldid & trustcache
         if: steps.cache-toolchain.outputs.cache-hit != 'true'
@@ -243,6 +243,24 @@ jobs:
           sudo cp -r /tmp/libarchive/out-arm64/include/* /opt/libarchive/include/
           sudo lipo -create /tmp/libarchive/out-arm64/lib/libarchive.a /tmp/libarchive/out-arm64e/lib/libarchive.a \
             -output /opt/libarchive/lib/libarchive.a
+
+      - name: Save Toolchain Cache
+        if: steps.cache-toolchain.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /usr/local/cctools
+            /usr/local/lib
+            /usr/local/include
+            /usr/local/bin/ldid
+            /usr/local/bin/trustcache
+            /usr/local/bin/ld64
+            /usr/local/bin/libtool
+            /usr/local/bin/lipo
+            /usr/local/bin/install_name_tool
+            /usr/local/bin/codesign_allocate
+            /opt/libarchive
+          key: ios-linux-toolchain-v3-${{ runner.os }}
 
       - name: Set Environment Variables
         run: |
