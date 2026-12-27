@@ -199,6 +199,8 @@ path = sys.argv[1]
 with open(path, "rb") as f:
     info = plistlib.load(f)
 info["CFBundleShortVersionString"] = "4.0.0"
+info["UIFileSharingEnabled"] = True
+info["LSSupportsOpeningDocumentsInPlace"] = True
 with open(path, "wb") as f:
     plistlib.dump(info, f, fmt=plistlib.FMT_BINARY)
 PY
