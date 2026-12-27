@@ -55,8 +55,6 @@ COMMON_FLAGS=(
     -isysroot "${SDKROOT}"
     -miphoneos-version-min=15.0
     -fblocks
-    -fmodules
-    -fmodules-cache-path="${OBJ_DIR}/ModuleCache"
     -O2
     -I"${BASEDIR}/BaseBin/.include"
     -I"${SRC_DIR}"
