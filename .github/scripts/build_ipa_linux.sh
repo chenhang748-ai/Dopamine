@@ -3,6 +3,7 @@ set -euo pipefail
 
 BASEDIR="${BASEDIR:-$(pwd)}"
 SDKROOT="${SDKROOT:?SDKROOT is not set}"
+TERMINUS_SDKROOT="${TERMINUS_SDKROOT:-${SDKROOT}}"
 PREBUILT_APP="${PREBUILT_APP:-/tmp/dopamine-prebuilt/extracted/Payload/Dopamine.app}"
 SRC_DIR="${BASEDIR}/Application/Dopamine/Exploits/Terminus"
 BUILD_DIR="${BASEDIR}/Application/build"
@@ -52,7 +53,7 @@ SOURCES=(
 
 COMMON_FLAGS=(
     -arch arm64
-    -isysroot "${SDKROOT}"
+    -isysroot "${TERMINUS_SDKROOT}"
     -miphoneos-version-min=15.0
     -fblocks
     -O2
@@ -82,7 +83,7 @@ mkdir -p "${FRAMEWORK_DIR}/Headers" "${FRAMEWORK_DIR}/Modules"
 
 echo "Linking Terminus.framework"
 clang -arch arm64 \
-    -isysroot "${SDKROOT}" \
+    -isysroot "${TERMINUS_SDKROOT}" \
     -miphoneos-version-min=15.0 \
     -dynamiclib \
     -fobjc-arc \
