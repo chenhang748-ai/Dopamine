@@ -22,12 +22,12 @@ workflows:
       - name: Install Procursus & GNU tools
         script: |
           set -ex
-          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install make coreutils findutils gnu-sed libarchive openssl@3 ldid dpkg
+          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install make coreutils findutils gnu-sed gnu-tar libarchive openssl@3 ldid dpkg
 
           sudo mkdir -p /opt/procursus/bin
           sudo ln -sf "$(which ldid)" /opt/procursus/bin/ldid
 
-          export PATH="/opt/procursus/bin:$(brew --prefix make)/libexec/gnubin:$(brew --prefix gnu-sed)/libexec/gnubin:$(brew --prefix coreutils)/libexec/gnubin:$(brew --prefix findutils)/libexec/gnubin:$PATH"
+          export PATH="/opt/procursus/bin:$(brew --prefix make)/libexec/gnubin:$(brew --prefix gnu-sed)/libexec/gnubin:$(brew --prefix gnu-tar)/libexec/gnubin:$(brew --prefix coreutils)/libexec/gnubin:$(brew --prefix findutils)/libexec/gnubin:$PATH"
           echo "PATH=$PATH" >> $CM_ENV
 
       - name: Install THEOS
