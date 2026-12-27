@@ -35,6 +35,38 @@ mkdir -p "${OBJ_DIR}/ModuleCache" "${OUT_APP}"
 cp -R "${PREBUILT_APP}/." "${OUT_APP}/"
 rm -rf "${OUT_APP}/_CodeSignature"
 
+# The prebuilt app shell is an older official release, so its exploit frameworks
+# have stale metadata (for example momentarius only claims up to 26.0.1).
+# Refresh DPExploit* keys of every framework from the source Info.plist.
+echo "Syncing exploit metadata from source"
+python3 - "${BASEDIR}/Application/Dopamine/Exploits" "${OUT_APP}/Frameworks" <<'PY'
+import pathlib, plistlib, sys
+
+src_root = pathlib.Path(sys.argv[1])
+fw_root = pathlib.Path(sys.argv[2])
+exploit_keys = ("DPExploitType", "DPExploitFlavors", "DPExploitRequirements")
+
+for src_dir in sorted(p for p in src_root.iterdir() if p.is_dir()):
+    src_plist = src_dir / "Info.plist"
+    if not src_plist.is_file():
+        continue
+    dst_plist = fw_root / f"{src_dir.name}.framework" / "Info.plist"
+    if not dst_plist.is_file():
+        continue
+    with open(src_plist, "rb") as f:
+        src_info = plistlib.load(f)
+    with open(dst_plist, "rb") as f:
+        dst_info = plistlib.load(f)
+    for key in exploit_keys:
+        if key in src_info:
+            dst_info[key] = src_info[key]
+        else:
+            dst_info.pop(key, None)
+    with open(dst_plist, "wb") as f:
+        plistlib.dump(dst_info, f, fmt=plistlib.FMT_BINARY)
+    print(f"  updated {dst_plist.relative_to(fw_root)}")
+PY
+
 SOURCES=(
     "Terminus.m"
     "krw/krw.m"
