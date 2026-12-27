@@ -172,12 +172,12 @@ with open(path, "wb") as f:
 PY
 
 echo "Signing app and embedded framework"
-ldid -S "${BASEDIR}/Application/Dopamine/Dopamine.entitlements" "${OUT_APP}/Dopamine"
+ldid -S"${BASEDIR}/Application/Dopamine/Dopamine.entitlements" "${OUT_APP}/Dopamine"
 ldid -S "${FRAMEWORK_DIR}/Terminus"
 ldid -S "${OUT_APP}/libjailbreak.dylib"
 ldid -S "${OUT_APP}/libchoma.dylib"
 ldid -S "${OUT_APP}/libxpf.dylib"
-ldid -s "${OUT_APP}"
+ldid -S"${BASEDIR}/Application/Dopamine/Dopamine.entitlements" "${OUT_APP}"
 
 echo "Packaging IPA"
 cd "${BASEDIR}/Application"
