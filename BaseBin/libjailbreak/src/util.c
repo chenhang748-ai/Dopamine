@@ -70,11 +70,13 @@ bool host_is_arm64e(void)
 	return (hostCpuType == CPU_TYPE_ARM64) && ((hostCpuSubtype & ~0xff000000) == CPU_SUBTYPE_ARM64E);
 }
 
+#define LJB_KADDR_VALID(va) (((va) & 0xffff000000000000ULL) == 0xffff000000000000ULL)
+
 void proc_iterate(void (^itBlock)(uint64_t, bool*))
 {
 	uint64_t proc = ksymbol(allproc);
-	if (!proc) return;
-	while((proc = kread_ptr(proc + koffsetof(proc, list_next))) && KADDR_VALID(proc))
+	if (!proc || !LJB_KADDR_VALID(proc)) return;
+	while((proc = kread_ptr(proc + koffsetof(proc, list_next))) && LJB_KADDR_VALID(proc))
 	{
 		bool stop = false;
 		itBlock(proc, &stop);
