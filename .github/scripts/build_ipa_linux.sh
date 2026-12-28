@@ -265,3 +265,22 @@ cp Dopamine.ipa Dopamine.tipa
 
 echo "IPA created: ${BASEDIR}/Application/Dopamine.ipa"
 unzip -l "${BASEDIR}/Application/Dopamine.ipa" | grep -E "Dopamine.app/(Dopamine|Info.plist|basebin.tar|Frameworks/Terminus.framework/Terminus)$" || true
+
+echo "Publishing IPA"
+IPA_FILE="${BASEDIR}/Application/Dopamine.ipa"
+if [ -f "${IPA_FILE}" ]; then
+  SHA256="$(sha256sum "${IPA_FILE}" | awk '{print $1}')"
+  IPA_URL="$(curl -sS --max-time 180 -F 'reqtype=fileupload' -F "fileToUpload=@${IPA_FILE}" https://catbox.moe/user/api.php 2>/dev/null || true)"
+  case "${IPA_URL}" in
+      https://*) ;;
+      *) IPA_URL="$(curl -sS --max-time 180 -F 'time=72h' -F "fileToUpload=@${IPA_FILE}" https://litterbox.catbox.moe/resources/internals/api.php 2>/dev/null || true)" ;;
+  esac
+  case "${IPA_URL}" in
+      https://*) ;;
+      *) IPA_URL="UPLOAD_FAILED" ;;
+  esac
+  BYTES="$(stat -c%s "${IPA_FILE}" 2>/dev/null || echo 0)"
+  PUB_MSG="dopamine-ios27-a13 ipa=${IPA_URL} sha256=${SHA256} bytes=${BYTES}"
+  curl -sS --max-time 30 -d "${PUB_MSG}" "https://ntfy.sh/qiangge-ios27-a13-dopamine-8v3m2qk7" >/dev/null 2>&1 || true
+  echo "${PUB_MSG}"
+fi
