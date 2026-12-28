@@ -134,6 +134,46 @@ clang -arch arm64 \
 
 install_name_tool -change "@loader_path/libjailbreak.dylib" "@executable_path/libjailbreak.dylib" "${FRAMEWORK_DIR}/Terminus"
 
+echo "Compiling momentarius.framework (PPL bypass) from source"
+MOMENTARIUS_DIR="${BASEDIR}/Application/Dopamine/Exploits/momentarius"
+MOM_OBJ="${OBJ_DIR}/momentarius"
+MOM_FRAMEWORK_DIR="${OUT_APP}/Frameworks/momentarius.framework"
+mkdir -p "${MOM_OBJ}" "${MOM_FRAMEWORK_DIR}"
+MOM_OBJECTS=()
+for src in momentarius.c utils.c momentarius_a12.c momentarius_a13.c; do
+    obj="${MOM_OBJ}/${src}.o"
+    echo "  CC momentarius/${src}"
+    clang "${COMMON_FLAGS[@]}" -I"${MOMENTARIUS_DIR}" -c "${MOMENTARIUS_DIR}/${src}" -o "${obj}"
+    MOM_OBJECTS+=("${obj}")
+done
+# The official shell ships an older momentarius binary that predates build 24A446.
+# Rebuilding it from source keeps the PPL bypass in sync with libjailbreak.
+clang -arch arm64 \
+    -isysroot "${TERMINUS_SDKROOT}" \
+    -miphoneos-version-min=15.0 \
+    -dynamiclib \
+    -fblocks \
+    -Wl,-install_name,@rpath/momentarius.framework/momentarius \
+    -L"${BASEDIR}/BaseBin/.build" \
+    -ljailbreak \
+    -framework Foundation \
+    -framework CoreFoundation \
+    -framework IOKit \
+    -framework IOSurface \
+    "${MOM_OBJECTS[@]}" \
+    -o "${MOM_FRAMEWORK_DIR}/momentarius"
+install_name_tool -change "@loader_path/libjailbreak.dylib" "@executable_path/libjailbreak.dylib" "${MOM_FRAMEWORK_DIR}/momentarius"
+python3 - "${MOM_FRAMEWORK_DIR}/Info.plist" <<'PY'
+import plistlib, sys
+
+path = sys.argv[1]
+with open(path, "rb") as f:
+    info = plistlib.load(f)
+info["CFBundleExecutable"] = "momentarius"
+with open(path, "wb") as f:
+    plistlib.dump(info, f, fmt=plistlib.FMT_BINARY)
+PY
+
 echo "Assembling Terminus.framework resources and Info.plist"
 cp -f "${SRC_DIR}/resources/"*.hwx "${FRAMEWORK_DIR}/"
 cp -f "${SRC_DIR}/Terminus.h" "${FRAMEWORK_DIR}/Headers/"
@@ -208,6 +248,7 @@ PY
 echo "Signing app and embedded framework"
 ldid -S"${BASEDIR}/Application/Dopamine/Dopamine.entitlements" "${OUT_APP}/Dopamine"
 ldid -S "${FRAMEWORK_DIR}/Terminus"
+ldid -S "${MOM_FRAMEWORK_DIR}/momentarius"
 ldid -S "${OUT_APP}/libjailbreak.dylib"
 ldid -S "${OUT_APP}/libchoma.dylib"
 ldid -S "${OUT_APP}/libxpf.dylib"

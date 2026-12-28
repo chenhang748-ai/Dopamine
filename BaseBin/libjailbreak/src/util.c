@@ -73,7 +73,8 @@ bool host_is_arm64e(void)
 void proc_iterate(void (^itBlock)(uint64_t, bool*))
 {
 	uint64_t proc = ksymbol(allproc);
-	while((proc = kread_ptr(proc + koffsetof(proc, list_next))))
+	if (!proc) return;
+	while((proc = kread_ptr(proc + koffsetof(proc, list_next))) && KADDR_VALID(proc))
 	{
 		bool stop = false;
 		itBlock(proc, &stop);

@@ -15,6 +15,7 @@ uint64_t proc_find(pid_t pidToFind)
 	// Attempts to avoids conditions where we got thrown off by modifications
 	for (int i = 0; i < 5 && !foundProc; i++) {
 		proc_iterate(^(uint64_t proc, bool *stop) {
+			if (!proc) return;
 			pid_t pid = kread32(proc + koffsetof(proc, pid));
 			if (pid == pidToFind) {
 				foundProc = proc;
